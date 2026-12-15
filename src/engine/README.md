@@ -473,6 +473,15 @@ CPU raises the same exception as for a division by zero, and the game crashes.
 **Engine:** the division wraps around to `-2147483648`, as the other integer operations do, and the remainder is 0. All other results are
 unchanged.
 
+### Array comparison lock order
+
+Code: `CompareVariables` in [`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** comparing two arrays locks the left one, then the right one. Two stacks comparing the same arrays in opposite order
+(`a == b` and `b == a`) can each take one lock and wait for the other forever, which hangs the game.
+
+**Engine:** the two locks are taken in address order, so every thread takes them in the same order. The comparison is unchanged.
+
 ### Stack ID 0 reserved
 
 Code: `CreateStack` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
