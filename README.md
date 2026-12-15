@@ -116,6 +116,9 @@ OpenPapyrus needs the [`virtualmachine-re`](https://github.com/Nightfallstorm/Co
 CommonLibSSE-NG, with its submodules, and [vcpkg](https://github.com/microsoft/vcpkg). Copy `local-env-TEMPLATE.cmake` to
 `local-env.cmake` and fill in both paths.
 
+The branch is temporary, its changes are planned to go upstream
+([#2](https://github.com/Nightfallstorm/OpenPapyrus/issues/2)).
+
 **Windows:** install Visual Studio with the "Desktop development with C++" workload (and "C++ Clang tools" for the `clangcl`
 presets), then run from an *x64 Native Tools Command Prompt*:
 
