@@ -449,6 +449,20 @@ Stacks that do thaw keep `freezeState` at `kFrozen`.
 - A thawed stack is set back to `kUnfrozen`. Vanilla only ever checks for `kFreezing`, but the
   [final return on a worker](#tasklet-decoupling) and `PapyrusVM.ShallowClone` check for a frozen stack too.
 
+### Missing functions and parents
+
+Code: `DispatchStaticCall` and `AttemptFunctionCall` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp), `CALLPARENT` in
+[`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** two lookups are used without checking them, and crash the game when they find nothing:
+- `DispatchStaticCall` (how the game and plugins call a global function) calls the function it looked up, even when the class has no
+  such function. A class that failed to link behaves the same on every call after the first.
+- The error messages of `AttemptFunctionCall` print the name of the object's type, even when the type is missing. That is the case
+  for a parent call from a script without a parent.
+
+**Engine:** `DispatchStaticCall` logs "Static function X not found on object Y, call ignored." and returns false. The error messages
+print `<unknown object>` for a missing type, and the call returns `None` like any other failed call.
+
 ### Stack ID 0 reserved
 
 Code: `CreateStack` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).

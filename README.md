@@ -85,6 +85,9 @@ Everything below is a deliberate difference between `engine` and Skyrim's own be
 - **Frozen stacks are not lost.** In vanilla, a script that was frozen for a save or load is dropped for good when its object is
     locked by another stack at the moment it should resume. The engine keeps it and retries on the next `Update`. See the
     [engine README](src/engine/README.md#thawing-after-a-save-or-load).
+- **Missing functions and parents do not crash.** In vanilla, calling a global function that does not exist through
+    `DispatchStaticCall` (used by the game and plugins), or a parent call from a script that no longer has a parent, crashes the
+    game. The engine logs an error instead. See the [engine README](src/engine/README.md#missing-functions-and-parents).
 - **Larger delayed-call pools.** In vanilla, `SkyrimVM` queues delayed native calls (`RemoveItem`, `MoveTo`, `SetPosition`,
     `DropObject`, and others that must run at a render-safe point) in four queues that each take their nodes from a pool of
     only 512 entries, with no overflow. When more than 512 are pending in a frame, the push fails, so a latent call such as

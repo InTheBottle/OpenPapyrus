@@ -162,7 +162,10 @@ namespace Engine::BSScript::Internal
 			result = nameArg.ReadFromBitStream(instructionReader, localVarBitCount, memberVarBitCount);
 			a_obj = topFrame->self;
 			a_objType = topFrame->owningObjectType;
-			a_objType = a_objType->parentTypeInfo;
+			// DIVERGENCE: Null check, `AttemptFunctionCall` reports the missing type
+			if (a_objType != nullptr) {
+				a_objType = a_objType->parentTypeInfo;
+			}
 			break;
 		}
 		case OpCode::kCALLSTATIC:
