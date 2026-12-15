@@ -435,6 +435,20 @@ call came from a tasklet, the return is queued as a function message. Queued ret
 `kWaitingOnOtherStackForReturnNoPop`, the state the update path already uses for this case, and the caller continues once its
 object is free.
 
+### Thawing after a save or load
+
+Code: `AttemptStackThaw` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
+
+**Vanilla:** a frozen stack must take its object's lock again before it runs. When another stack holds that lock, the function still
+reports success, so `ProcessResumeQueue` removes the stack from the frozen list without resuming it, and the script never runs again.
+Stacks that do thaw keep `freezeState` at `kFrozen`.
+
+**Engine:**
+- A stack that cannot take the lock stays in the frozen list and is retried on the next `Update`. Object locks are not restored by a
+  load and the workers start running thawed stacks while the rest are still being thawed, so this is easier to hit here than in vanilla.
+- A thawed stack is set back to `kUnfrozen`. Vanilla only ever checks for `kFreezing`, but the
+  [final return on a worker](#tasklet-decoupling) and `PapyrusVM.ShallowClone` check for a frozen stack too.
+
 ### Stack ID 0 reserved
 
 Code: `CreateStack` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
