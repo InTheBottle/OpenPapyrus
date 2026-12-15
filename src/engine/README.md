@@ -463,6 +463,16 @@ Code: `DispatchStaticCall` and `AttemptFunctionCall` in [`VirtualMachine.cpp`](B
 **Engine:** `DispatchStaticCall` logs "Static function X not found on object Y, call ignored." and returns false. The error messages
 print `<unknown object>` for a missing type, and the call returns `None` like any other failed call.
 
+### Integer division by -1
+
+Code: `HandleIDIV` and `HandleIMOD` in [`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** division by zero is checked, but `-2147483648 / -1` and `-2147483648 % -1` are not. The result does not fit in an int, the
+CPU raises the same exception as for a division by zero, and the game crashes.
+
+**Engine:** the division wraps around to `-2147483648`, as the other integer operations do, and the remainder is 0. All other results are
+unchanged.
+
 ### Stack ID 0 reserved
 
 Code: `CreateStack` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
