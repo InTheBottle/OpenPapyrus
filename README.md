@@ -78,6 +78,21 @@ Everything below is a deliberate difference between `engine` and Skyrim's own be
 - **Stack ID 0 is never used.** In vanilla, the first stack created after a VM reset or new game gets ID 0. The engine
     skips that ID so that `PapyrusVM.ShallowClone`, which returns 0 to the clone and the clone's stack ID to the original
     stack, can always tell the two apart. See the [engine README](src/engine/README.md#stack-id-0-reserved).
+- **Aborted calls no longer end the caller.** In vanilla, when a script's call fails (a missing function, for example) while another
+    stack holds the lock of the script's object, the queued return can pop the caller's frame instead, and the rest of the calling
+    function silently never runs. The engine keeps the two cases apart and the caller continues. See the
+    [engine README](src/engine/README.md#aborted-calls-on-a-worker).
+- **Frozen stacks are not lost.** In vanilla, a script that was frozen for a save or load is dropped for good when its object is
+    locked by another stack at the moment it should resume. The engine keeps it and retries on the next `Update`. See the
+    [engine README](src/engine/README.md#thawing-after-a-save-or-load).
+- **Missing functions and parents do not crash.** In vanilla, calling a global function that does not exist through
+    `DispatchStaticCall` (used by the game and plugins), or a parent call from a script that no longer has a parent, crashes the
+    game. The engine logs an error instead. See the [engine README](src/engine/README.md#missing-functions-and-parents).
+- **Integer division by -1 does not crash.** In vanilla, `-2147483648 / -1` and `-2147483648 % -1` crash the game. The engine returns
+    `-2147483648` and 0. See the [engine README](src/engine/README.md#integer-division-by--1).
+- **Array comparisons cannot deadlock.** In vanilla, two scripts comparing the same two arrays in opposite order can each hold one
+    array's lock and wait for the other forever. The engine always locks them in the same order. See the
+    [engine README](src/engine/README.md#array-comparison-lock-order).
 - **Larger delayed-call pools.** In vanilla, `SkyrimVM` queues delayed native calls (`RemoveItem`, `MoveTo`, `SetPosition`,
     `DropObject`, and others that must run at a render-safe point) in four queues that each take their nodes from a pool of
     only 512 entries, with no overflow. When more than 512 are pending in a frame, the push fails, so a latent call such as

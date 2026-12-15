@@ -71,8 +71,10 @@ namespace
 				return -1;
 			}
 
-			BSSpinLockGuard leftGuard(leftArray->getLock());
-			BSSpinLockGuard rightGuard(rightArray->getLock()); // released first, as in the engine
+			// DIVERGENCE: Lock in address order, so `a == b` and `b == a` on two stacks cannot deadlock
+			const bool      leftFirst = std::less{}(leftArray.get(), rightArray.get());
+			BSSpinLockGuard firstGuard((leftFirst ? leftArray : rightArray)->getLock());
+			BSSpinLockGuard secondGuard((leftFirst ? rightArray : leftArray)->getLock());
 
 			std::int32_t result = 0;
 			for (std::uint32_t i = 0; i < leftArray->size() && result == 0; ++i) {
@@ -162,7 +164,10 @@ namespace Engine::BSScript::Internal
 			result = nameArg.ReadFromBitStream(instructionReader, localVarBitCount, memberVarBitCount);
 			a_obj = topFrame->self;
 			a_objType = topFrame->owningObjectType;
-			a_objType = a_objType->parentTypeInfo;
+			// DIVERGENCE: Null check, `AttemptFunctionCall` reports the missing type
+			if (a_objType != nullptr) {
+				a_objType = a_objType->parentTypeInfo;
+			}
 			break;
 		}
 		case OpCode::kCALLSTATIC:
@@ -740,7 +745,8 @@ namespace Engine::BSScript::Internal
 				const std::int32_t leftValue = leftVar.GetSInt();
 				const std::int32_t rightValue = rightVar.GetSInt();
 
-				destinationVar.SetSInt(leftValue / rightValue);
+				// DIVERGENCE: INT_MIN / -1 crashes Skyrim, wrap around instead
+				destinationVar.SetSInt(rightValue == -1 ? static_cast<std::int32_t>(0u - static_cast<std::uint32_t>(leftValue)) : leftValue / rightValue);
 
 				StoreVariable(destinationArg, destinationVar, false, false, 0);
 			}
@@ -801,7 +807,8 @@ namespace Engine::BSScript::Internal
 				const std::int32_t leftValue = leftVar.GetSInt();
 				const std::int32_t rightValue = rightVar.GetSInt();
 
-				destinationVar.SetSInt(leftValue % rightValue);
+				// DIVERGENCE: INT_MIN % -1 crashes Skyrim, the remainder is always 0
+				destinationVar.SetSInt(rightValue == -1 ? 0 : leftValue % rightValue);
 
 				StoreVariable(destinationArg, destinationVar, false, false, 0);
 			}

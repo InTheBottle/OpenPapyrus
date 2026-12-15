@@ -200,8 +200,12 @@ therefore resolve about one per frame, and the polling itself costs CPU.
   keeps the vanilla behavior. The resume itself runs outside the manager's lock, so it may re-park.
 - **Sweep.** `ProcessResumeQueue` ends with `SuspendedStackManager::Update`, which checks every parked object and retries
   the polling list. Releases that never raise an event are found here: latent natives (the game's and other plugins') that call
-  `SetWaitingForLatent`, a pending reset being unlocked, and an initialization that finished outside a function return. They
+  `SetWaitingForLatent`, results delivered through `ReturnFromLatent` (see below), a pending reset being unlocked, and an
+  initialization that finished outside a function return. They
   cost up to a frame, as in vanilla. The sweep has no budget, its cost scales with the number of parked objects.
+- **No wakes from `ReturnFromLatent`.** The game and plugins call it from other threads, some while holding their own locks, and
+  it holds `runningStacksLock` itself. A waiter resumed there could run its native under all of those locks, so it passes
+  `a_wakeWaiters` false to `AttemptFunctionReturn` and leaves the freed objects to the sweep.
 - **Wake depth limit.** A woken stack whose call completes at once frees the object again and wakes the next waiter from inside its resume, so a long queue
   could nest as deep as it is long. Wakes nest at most 50 deep per thread; waiters past that stay parked and the `Update` sweep resumes them (one per free
   object per frame, the same pace as before the events existed). That is up to 50 stacks resumed from one event in the extreme case, against one per frame in vanilla.
@@ -221,7 +225,7 @@ sorts them back).
 - **Handoff, not holder.** The change removes the polling and the idle gap after a release. A holder that itself needs frames
   to make progress (non-tasklet natives, latent calls) still hands the lock over at that pace.
 - **First waiter.** A call or return that fails on a worker still goes through the VM's message queue, and registers on the next
-  `Update`. A lock released before that has nobody parked to wake, so the first waiter of a burst can still wait a frame.
+  `Update` (except the return of an [aborted call](#aborted-calls-on-a-worker), which is parked right away). A lock released before that has nobody parked to wake, so the first waiter of a burst can still wait a frame.
 - **Lifetime.** Parked stacks and their objects are strongly referenced by the manager until they resume.
 
 ### Update window
@@ -246,7 +250,9 @@ can make hundreds per frame (5-10 microseconds per call for the light natives).
 - **Close.** A request still unserved at close fails with `kFailedRetry`: the worker pops the frame and parks the stack, and
   the next `Update`'s resume phase runs the call on the update path. A push after the close is refused and uses the queue path.
 
-The update thread never hands over to itself: `a_callingFromTasklets` is only true on worker threads.
+The update thread never hands over to itself. `a_callingFromTasklets` is not enough to tell: `PapyrusVM.ShallowClone` runs on the update
+thread and returns its clone in tasklet mode, which can wake a waiter in the same mode. The hand-over therefore also requires
+`TaskletManager::IsWorkerThread`, and a tasklet-mode call from any other thread is queued as in vanilla.
 
 **Limits:** calls handed over before the serving phase wait for it, and messages workers queue during the window (returns)
 wait for the next `Update`. Latent natives are handed over like any other: after `kInProgress` the worker backs out without
@@ -415,6 +421,66 @@ converted to), for arrays the array type, otherwise the variable type.
 **Limits:** the "Passing NONE to non-object argument N." warning is unchanged and is still logged per argument as it is
 found. The received types are read when validation exits, so a `None` argument that was already converted to a typed `None`
 for an object parameter is listed as that parameter's type.
+
+### Aborted calls on a worker
+
+Code: the end of `AttemptFunctionReturn` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
+
+**Vanilla:** a call that is aborted before its frame is pushed (method not found, bad arguments, and so on) returns `None` to the
+caller with `a_frameCompleted` false, so that no frame is popped. When the caller's object cannot be locked at that moment and the
+call came from a tasklet, the return is queued as a function message. Queued returns are always processed with
+`a_frameCompleted` true, so the *caller's* frame is popped instead, and the rest of the calling function silently never runs.
+
+**Engine:** only completed frames use the message queue. The return of an aborted call is parked in the `SuspendedStackManager` as
+`kWaitingOnOtherStackForReturnNoPop`, the state the update path already uses for this case, and the caller continues once its
+object is free.
+
+### Thawing after a save or load
+
+Code: `AttemptStackThaw` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
+
+**Vanilla:** a frozen stack must take its object's lock again before it runs. When another stack holds that lock, the function still
+reports success, so `ProcessResumeQueue` removes the stack from the frozen list without resuming it, and the script never runs again.
+Stacks that do thaw keep `freezeState` at `kFrozen`.
+
+**Engine:**
+- A stack that cannot take the lock stays in the frozen list and is retried on the next `Update`. Object locks are not restored by a
+  load and the workers start running thawed stacks while the rest are still being thawed, so this is easier to hit here than in vanilla.
+- A thawed stack is set back to `kUnfrozen`. Vanilla only ever checks for `kFreezing`, but the
+  [final return on a worker](#tasklet-decoupling) and `PapyrusVM.ShallowClone` check for a frozen stack too.
+
+### Missing functions and parents
+
+Code: `DispatchStaticCall` and `AttemptFunctionCall` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp), `CALLPARENT` in
+[`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** two lookups are used without checking them, and crash the game when they find nothing:
+- `DispatchStaticCall` (how the game and plugins call a global function) calls the function it looked up, even when the class has no
+  such function. A class that failed to link behaves the same on every call after the first.
+- The error messages of `AttemptFunctionCall` print the name of the object's type, even when the type is missing. That is the case
+  for a parent call from a script without a parent.
+
+**Engine:** `DispatchStaticCall` logs "Static function X not found on object Y, call ignored." and returns false. The error messages
+print `<unknown object>` for a missing type, and the call returns `None` like any other failed call.
+
+### Integer division by -1
+
+Code: `HandleIDIV` and `HandleIMOD` in [`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** division by zero is checked, but `-2147483648 / -1` and `-2147483648 % -1` are not. The result does not fit in an int, the
+CPU raises the same exception as for a division by zero, and the game crashes.
+
+**Engine:** the division wraps around to `-2147483648`, as the other integer operations do, and the remainder is 0. All other results are
+unchanged.
+
+### Array comparison lock order
+
+Code: `CompareVariables` in [`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+
+**Vanilla:** comparing two arrays locks the left one, then the right one. Two stacks comparing the same arrays in opposite order
+(`a == b` and `b == a`) can each take one lock and wait for the other forever, which hangs the game.
+
+**Engine:** the two locks are taken in address order, so every thread takes them in the same order. The comparison is unchanged.
 
 ### Stack ID 0 reserved
 
