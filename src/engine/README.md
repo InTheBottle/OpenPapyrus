@@ -418,8 +418,7 @@ for an object parameter is listed as that parameter's type.
 
 ### Missing functions and parents
 
-Code: `DispatchStaticCall` and `AttemptFunctionCall` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp), `CALLPARENT` in
-[`CodeTasklet.cpp`](BSScript/Internal/CodeTasklet.cpp).
+Code: `DispatchStaticCall` and `AttemptFunctionCall` in [`VirtualMachine.cpp`](BSScript/Internal/VirtualMachine.cpp).
 
 **Vanilla:** two lookups are used without checking them, and crash the game when they find nothing:
 - `DispatchStaticCall` (how the game and plugins call a global function) calls the function it looked up, even when the class has no
